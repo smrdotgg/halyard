@@ -1,0 +1,12 @@
+[package]
+name = "halyard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+halyard-core.workspace = true
+serde_json.workspace = true
+rune = { workspace = true, features = ["accessibility", "dbus", "embedded-fonts", "metal-backend", "native-file-dialog", "png", "jpeg", "webp", "gif", "svg", "x11"] }
+rune-kit = { workspace = true, features = ["markdown", "mermaid"] }
+vt100 = "0.16"
