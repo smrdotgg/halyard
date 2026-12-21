@@ -1,5 +1,6 @@
 //! Against a real server, when one is given: `HALYARD_LIVE` is a pairing link to a throwaway
-//! T3 Code server with a project and the fake agent from `scripts/fake-acp.mjs`.
+//! T3 Code server with a project and the fake agent from `scripts/fake-acp.mjs`. It replaces the
+//! server's agent settings, so never point it at one you use.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

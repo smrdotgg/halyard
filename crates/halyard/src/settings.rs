@@ -2,8 +2,8 @@
 
 use halyard_core::json::Json;
 use rune::{El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ControlSize, ScrollBar, SegmentedControl, Switch};
-use serde_json::{Value, json};
+use rune_kit::{Button, ControlSize, ScrollBar, SegmentedControl};
+use serde_json::json;
 
 use crate::app::{App, Ask, Screen};
 use crate::icons;
@@ -86,11 +86,7 @@ pub fn page(s: &App, t: &Theme) -> El {
                 _ if !p.s("message").is_empty() => p.s("message").into(),
                 (_, _, other) => other.into(),
             };
-            let (id, on) = (p.s("instanceId").to_owned(), p.b("enabled"));
-            // Only agents the server's settings name can be switched from here.
-            let known = s.settings["providerInstances"].has(&id);
-            let control = if known { Switch::new(on).label(name).hide_label().on_toggle(move |s: &mut App| toggle_agent(s, &id, !on)).build(k).key(format!("agent-{}", p.s("instanceId"))) } else { el() };
-            line(t, name, &state, control)
+            line(t, name, &state, el())
         })
         .collect();
 
@@ -133,19 +129,8 @@ const KEYS: [(&str, &str); 10] = [
     ("D", "Changes and files"),
     ("E", "Files"),
     ("J", "Terminal"),
-    ("Enter", "Send into the running turn"),
+    ("Enter", "Queue instead of steering, or the other way round"),
 ];
-
-fn toggle_agent(s: &mut App, id: &str, on: bool) {
-    let mut instance = s.settings["providerInstances"][id].clone();
-    instance["enabled"] = on.into();
-    let patch: Value = json!({"patch": {"providerInstances": {id: instance}}});
-    s.call("server.updateSettings", patch, |s, r, _| {
-        if let Err(e) = r {
-            s.toast(e, true);
-        }
-    });
-}
 
 fn restore(s: &mut App, id: &str) {
     let gone = id.to_owned();

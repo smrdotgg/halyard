@@ -183,7 +183,10 @@ fn thread_row(s: &App, t: &Theme, r: &Row) -> El {
     } else {
         let snooze = id.clone();
         acts = acts
-            .child(small(&icons::CLOCK, "Snooze").on_press(move |s: &mut App| s.show_menu(Open::Snooze { id: snooze.clone() })).build(k).key(format!("snooze-{id}")))
+            .child(small(&icons::CLOCK, "Snooze").on_press(move |s: &mut App, tx: &mut Tx| {
+                s.menu_point = tx.press_point().map_or(s.menu_point, |p| (p.window_x, p.window_y));
+                s.show_menu(Open::Snooze { id: snooze.clone() });
+            }).build(k).key(format!("snooze-{id}")))
             .child(small(&icons::CHECK, "Settle").on_press(move |s: &mut App, tx: &mut Tx| s.put_away(&me, "thread.settle", json!({}), tx)).build(k).key(format!("settle-{id}")));
     }
     let end = if section == Section::Snoozed { text(until(s.now, r)).font(t.small()).color(k.c.text_faint) } else { status(s, t, r) };

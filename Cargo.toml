@@ -8,6 +8,9 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/smrdotgg/halyard"
 
+[workspace.lints.clippy]
+type_complexity = "allow"
+
 [workspace.dependencies]
 halyard-core = { path = "crates/halyard-core" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "d1bc8097ac0fc9231a1e20c6ba032f9107046232", default-features = false }

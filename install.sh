@@ -107,6 +107,11 @@ linux() {
 	*":$bin:"*) ;;
 	*) say "$bin is not on your PATH; open Halyard from your app menu, or by that full path." ;;
 	esac
+	# Desktops have this one; a bare window manager may not.
+	if [ -n "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] && command -v ldconfig >/dev/null && ! ldconfig -p | grep -q libxkbcommon-x11; then
+		say "Halyard needs libxkbcommon-x11 to open here (Debian and Ubuntu: sudo apt install libxkbcommon-x11-0)."
+		return
+	fi
 	if running; then
 		say "Halyard is open: close it and open it again to use this version."
 	elif [ -z "${HALYARD_NO_OPEN:-}" ]; then

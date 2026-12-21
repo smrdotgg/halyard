@@ -407,6 +407,14 @@ impl App {
             self.take(event, tx);
             changed = true;
         }
+        // The first screen is a new thread: it starts from the last project once those are known,
+        // and gets its model once the agents are.
+        if changed && self.thread.is_none() && self.shell.ready && !self.providers.is_empty() && (self.fresh.project.is_empty() || self.fresh.model.is_null()) {
+            let project = if self.fresh.project.is_empty() { self.recent_project().unwrap_or_default() } else { self.fresh.project.clone() };
+            if !project.is_empty() {
+                self.choose_project(&project);
+            }
+        }
         // A new thread's folder is known only once it is made, and moves when it gets a worktree.
         if changed && self.thread.as_ref().is_none_or(|t| t.loaded) {
             self.watch_vcs();

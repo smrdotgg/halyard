@@ -7,7 +7,7 @@ use halyard_core::config::Config;
 use halyard_core::json::Json;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
-use crate::app::{App, Ask, Screen};
+use crate::app::{App, Ask, Open, Screen};
 use crate::panel::Tab;
 use crate::scenes;
 
@@ -168,8 +168,11 @@ fn a_whole_session_against_a_live_server() {
     click(&mut rt, "connect-go");
     until(&mut rt, "the thread list", |s| s.online() && s.shell.ready && !s.providers.is_empty());
 
+    // The first screen is ready to write in: a project and a model are chosen.
+    assert!(!rt.state.fresh.project.is_empty() && !rt.state.fresh.model.is_null());
+
     // Start a thread that asks for approval, and allow it.
-    shortcut(&mut rt, 'n');
+    click(&mut rt, "composer");
     let fake = rt.state.providers.iter().find(|p| p.s("instanceId").contains("fake")).expect("the scripted agent").clone();
     rt.state.set_model(serde_json::json!({"instanceId": fake["instanceId"], "model": "fake-1"}));
     rt.state.fresh.runtime = "approval-required".into();
@@ -300,4 +303,14 @@ fn long_threads_and_worktrees_over_ssh() {
     until(&mut rt, "the undoing", |s| shelf(s, &apart) == Section::Active);
     assert!(rt.state.toasts.iter().all(|t| !t.error), "{:?}", rt.state.toasts.iter().map(|t| &t.text).collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_snooze_menu_opens_where_it_was_asked_for() {
+    let mut rt = scene("thread", SIZE, true);
+    let (x, y) = rt.find("snooze-t3").expect("the row's button");
+    click(&mut rt, "snooze-t3");
+    assert!(matches!(rt.state.open, Some(Open::Snooze { .. })));
+    let at = rt.state.menu_point;
+    assert!((at.0 - x).abs() < 1.0 && (at.1 - y).abs() < 1.0, "{at:?} for a press at {x},{y}");
 }
