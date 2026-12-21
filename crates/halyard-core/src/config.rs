@@ -53,7 +53,8 @@ impl Config {
         let servers: Vec<Value> = self.servers.iter().map(|s| json!({"id": s.id, "name": s.name, "base": s.base, "token": s.token, "ssh": s.ssh})).collect();
         let text = serde_json::to_string_pretty(&json!({"servers": servers, "last": self.last, "prefs": self.prefs}))?;
         fs::create_dir_all(dir)?;
-        let temp = dir.join("config.json.new");
+        // Named for this process, so two open copies of the app never write the same file.
+        let temp = dir.join(format!("config.json.{}", std::process::id()));
         let _ = fs::remove_file(&temp);
         let mut open = fs::OpenOptions::new();
         open.write(true).create_new(true);

@@ -113,9 +113,15 @@ pub fn failure(exit: &Value) -> String {
         match cause.s("_tag") {
             "Fail" => {
                 let e = &cause["error"];
-                let head = [e.s("message"), e.s("_tag"), "The request failed."].into_iter().find(|s| !s.is_empty()).unwrap_or("");
-                let detail = e.s("detail");
-                return if detail.is_empty() || head.contains(detail) { head.into() } else { format!("{head} {detail}") };
+                let (said, detail) = (e.s("message"), e.s("detail"));
+                return match (said.is_empty(), detail.is_empty()) {
+                    (false, false) if !said.contains(detail) => format!("{said} {detail}"),
+                    (false, _) => said.into(),
+                    (true, false) => detail.into(),
+                    // Only the kind of error is left to go by.
+                    (true, true) if !e.s("_tag").is_empty() => format!("The request failed ({}).", e.s("_tag")),
+                    _ => "The request failed.".into(),
+                };
             }
             "Die" => {
                 let d = &cause["defect"];
