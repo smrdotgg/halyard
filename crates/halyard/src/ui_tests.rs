@@ -236,3 +236,68 @@ fn a_whole_session_against_a_live_server() {
     until(&mut again, "the second start", |s| s.online() && s.shell.threads.contains_key(&thread));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The same, reached through `ssh`: `HALYARD_LIVE_SSH` is a host this machine can sign in to.
+#[test]
+fn long_threads_and_worktrees_over_ssh() {
+    let Ok(host) = std::env::var("HALYARD_LIVE_SSH") else { return };
+    let dir = std::env::temp_dir().join(format!("halyard-ui-{}", halyard_core::uuid()));
+    let mut rt = window(App::with(Config::default(), dir.clone()), SIZE, true);
+    click(&mut rt, "connect-field");
+    rt.paste(host.clone());
+    click(&mut rt, "connect-go");
+    until(&mut rt, "the thread list", |s| s.online() && s.shell.ready && !s.providers.is_empty());
+    assert_eq!(rt.state.config.servers[0].ssh, host);
+
+    // More turns than the server sends at once.
+    let turns = 12;
+    let fake = rt.state.providers.iter().find(|p| p.s("instanceId").contains("fake")).expect("the scripted agent")["instanceId"].clone();
+    let start = |rt: &mut Runtime<App>, worktree: bool| {
+        shortcut(rt, 'n');
+        rt.state.set_model(serde_json::json!({"instanceId": fake, "model": "fake-1"}));
+        rt.state.fresh.runtime = "full-access".into();
+        rt.state.fresh.worktree = worktree;
+    };
+    start(&mut rt, false);
+    for n in 1..=turns {
+        write(&mut rt, &format!("m{n}"));
+        press(&mut rt, Key::Enter);
+        until(&mut rt, "a turn to end", |s| s.thread.as_ref().is_some_and(|t| t.loaded && t.runs.len() == n && t.runs.values().all(|r| r.s("status") == "completed")));
+    }
+    let long = rt.state.thread_id().to_owned();
+    let said = |s: &App| -> Vec<String> { s.thread.iter().flat_map(|t| &t.items).filter(|i| i.kind() == "user_message").map(|i| i.raw.s("text").to_owned()).collect() };
+    let all: Vec<String> = (1..=turns).map(|n| format!("m{n}")).collect();
+    assert_eq!(said(&rt.state), all);
+
+    // A thread in a worktree of its own.
+    start(&mut rt, true);
+    write(&mut rt, "tool");
+    press(&mut rt, Key::Enter);
+    until(&mut rt, "the worktree's turn", |s| s.thread.as_ref().is_some_and(|t| t.loaded && t.turns() > 0 && t.active_run().is_none()) && !s.meta().s("worktreePath").is_empty());
+    let tree = rt.state.cwd();
+    until(&mut rt, "the worktree's branch", |s| s.cwd() == tree && s.vcs.s("refName") == s.meta().s("branch"));
+    let apart = rt.state.thread_id().to_owned();
+
+    // Reopened, the long thread arrives in parts and ends up whole and in order.
+    click(&mut rt, &format!("thread-{long}"));
+    until(&mut rt, "the long thread", |s| s.thread.as_ref().is_some_and(|t| t.loaded));
+    println!("opened with {} of {turns} messages", said(&rt.state).len());
+    assert!(said(&rt.state).ends_with(&all[turns - 5..]));
+    rt.state.load_older();
+    until(&mut rt, "the start of the thread", |s| s.thread.as_ref().is_some_and(|t| t.cursor.is_empty() && !t.loading_history));
+    assert_eq!(said(&rt.state), all);
+
+    // Settled threads leave the list and come back.
+    let shelf = |s: &App, id: &str| s.shell.threads[id].section(s.now);
+    use halyard_core::store::Section;
+    click(&mut rt, &format!("thread-{apart}"));
+    let menu_id = apart.clone();
+    rt.state.put_away(&menu_id, "thread.settle", serde_json::json!({}), &mut rune::Tx::default());
+    until(&mut rt, "the settling", |s| shelf(s, &apart) == Section::Settled);
+    assert_ne!(rt.state.thread_id(), apart);
+    let undo = rt.state.toasts.iter().find(|t| t.text == "Settled").expect("a way back").id;
+    click(&mut rt, &format!("undo-{undo}"));
+    until(&mut rt, "the undoing", |s| shelf(s, &apart) == Section::Active);
+    assert!(rt.state.toasts.iter().all(|t| !t.error), "{:?}", rt.state.toasts.iter().map(|t| &t.text).collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(dir);
+}

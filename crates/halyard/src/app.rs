@@ -9,7 +9,7 @@ use halyard_core::config::{Config, Server};
 use halyard_core::conn::{Conn, Event};
 use halyard_core::json::Json;
 use halyard_core::link::{self, Target};
-use halyard_core::store::{Section, Shell, Thread};
+use halyard_core::store::{Attention, Section, Shell, Thread};
 use halyard_core::{api, config, time, tunnel, uuid};
 use rune::{PointerPress, TextEdit, Tx, Waker};
 use rune_kit::shell::PaneState;
@@ -75,6 +75,10 @@ pub struct Toast {
 }
 
 pub struct App {
+    /// Whether the window is in front.
+    pub focused: bool,
+    /// What each thread last asked for, so only a change is announced.
+    told: HashMap<String, Attention>,
     /// Shows made-up content: nothing is saved and no server is reached.
     pub demo: bool,
     pub config: Config,
@@ -146,6 +150,8 @@ impl App {
     pub fn with(config: Config, dir: PathBuf) -> App {
         let screen = if config.servers.is_empty() { Screen::Connect } else { Screen::Threads };
         App {
+            focused: true,
+            told: HashMap::new(),
             demo: false,
             dir,
             screen,
@@ -207,6 +213,15 @@ impl App {
         if self.demo {
             return;
         }
+        let (jobs, wake) = (self.jobs.0.clone(), self.wake());
+        rune_notify::on_click(move |click| {
+            let id = click.get("thread").unwrap_or_default().to_owned();
+            let _ = jobs.send(Box::new(move |s, tx| {
+                rune_notify::bring_to_front();
+                s.open_thread(&id, tx);
+            }));
+            wake();
+        });
         let last = self.config.servers.iter().find(|s| s.id == self.config.last).or(self.config.servers.first()).cloned();
         if let Some(server) = last {
             self.connect(server);
@@ -234,6 +249,7 @@ impl App {
         self.link = Link::Off;
         self.waiting.clear();
         self.shell = Shell::default();
+        self.told.clear();
         self.providers.clear();
         self.settings = Value::Null;
         self.archived = None;
@@ -425,15 +441,13 @@ impl App {
             Event::Item { id, value } => {
                 if id == self.shell_stream {
                     self.shell.apply(&value);
+                    self.announce();
                 } else if id == self.thread_stream {
                     let fine = self.thread.as_mut().is_none_or(|t| t.apply(&value));
                     self.dirty = true;
                     if !fine {
                         self.watch_thread();
-                    } else if value.s("kind") == "snapshot" {
-                        self.panel.stale = true;
-                        self.refresh_panel();
-                    } else if value["event"].s("type") == "checkpoint.captured" {
+                    } else if value.s("kind") == "snapshot" || value["event"].s("type") == "checkpoint.captured" {
                         self.panel.stale = true;
                         self.refresh_panel();
                     }
@@ -466,6 +480,51 @@ impl App {
             "providerStatuses" => self.providers = item["payload"].list("providers").to_vec(),
             "settingsUpdated" => self.settings = item["payload"]["settings"].clone(),
             _ => {}
+        }
+    }
+
+    /// Marks the thread on screen as seen, and tells of the others while the window is away.
+    fn announce(&mut self) {
+        if !self.shell.ready {
+            return;
+        }
+        let first = self.told.is_empty();
+        let now: HashMap<String, Attention> = self.shell.threads.values().filter(|r| r.listed()).map(|r| (r.id().to_owned(), r.attention())).collect();
+        let was = std::mem::replace(&mut self.told, now);
+        if self.reading() && matches!(self.told.get(self.thread_id()), Some(Attention::Done | Attention::Failed)) && self.told.get(self.thread_id()) != was.get(self.thread_id()) {
+            self.visit();
+        }
+        if first || self.focused || self.demo || self.config.prefs.s("notify") == "off" {
+            return;
+        }
+        for (id, a) in self.told.iter().filter(|(id, a)| was.get(*id) != Some(a)) {
+            let what = match a {
+                Attention::Done => "Finished",
+                Attention::Failed => "Failed",
+                Attention::Approval => "Needs approval",
+                Attention::Question => "Has a question",
+                Attention::Working | Attention::None => continue,
+            };
+            let title = self.shell.threads.get(id).map_or("", |r| r.title());
+            let n = rune_notify::Notification::new(id, title).body(what).info("thread", id);
+            // The first one may wait for the system's notification service.
+            std::thread::spawn(move || rune_notify::post(&n));
+        }
+    }
+
+    /// Whether the open thread is in front of someone.
+    fn reading(&self) -> bool {
+        self.focused && self.screen == Screen::Threads && self.thread.is_some()
+    }
+
+    pub fn window_focus(&mut self, on: bool) {
+        self.focused = on;
+        if on {
+            self.panel.stale = true;
+            self.refresh_panel();
+            if self.reading() && matches!(self.told.get(self.thread_id()), Some(Attention::Done | Attention::Failed)) {
+                self.visit();
+            }
         }
     }
 
@@ -561,7 +620,8 @@ impl App {
         let id = self.thread_id().to_owned();
         if !id.is_empty() {
             let at = time::iso(self.now);
-            self.command(&id, "thread.visit", json!({"visitedAt": at}));
+            // Not worth a notice when it fails: a thread just launched may not be there yet.
+            self.call("orchestration.dispatchCommand", json!({"type": "thread.visit", "commandId": uuid(), "threadId": id, "visitedAt": at}), |_, _, _| {});
         }
     }
 

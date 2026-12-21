@@ -37,6 +37,7 @@ fn main() {
         println!("halyard {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    let _ = rune_notify::register(&rune_notify::Identity::new("halyard", "Halyard"));
     let spec = AppSpec {
         min_size: Some((720.0, 460.0)),
         setup: Some(setup),

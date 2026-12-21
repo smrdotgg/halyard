@@ -73,6 +73,7 @@ impl Theme {
     pub fn mono(&self) -> TextStyle {
         TextStyle { size: 12.5, line_height: 18.0, ..self.k.ty.mono }
     }
+    #[allow(clippy::misnamed_getters)]
     pub fn small(&self) -> TextStyle {
         self.k.ty.text_xsmall
     }

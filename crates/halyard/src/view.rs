@@ -49,7 +49,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         split.build(k)
     };
     overlays::add(s, &t, &mut layer);
-    rune_kit::root(body.fill(t.page), layer)
+    rune_kit::root(body.fill(t.page), layer).on_window_focus(|s: &mut App, on, _: &mut Tx| s.window_focus(on))
 }
 
 fn toolbar(s: &App, t: &Theme, layer: &mut Vec<El>) -> Toolbar {

@@ -51,6 +51,7 @@ pub fn page(s: &App, t: &Theme) -> El {
         vec![
             line(t, "Theme", "", choice(s, t, "theme", &[("", "System"), ("light", "Light"), ("dark", "Dark")])),
             line(t, "Accent", "", accents),
+            line(t, "Notify when the window is away", "", choice(s, t, "notify", &[("", "On"), ("off", "Off")])),
             line(t, "While an agent works, send to", "", choice(s, t, "followUp", &[("", "This turn"), ("queue", "Next turn")])),
             line(t, "Conversation text", "", choice(s, t, "text", &[("small", "Small"), ("", "Regular"), ("large", "Large")])),
         ],

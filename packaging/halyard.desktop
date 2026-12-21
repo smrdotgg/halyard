@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Halyard
+Comment=Unofficial native client for T3 Code servers
+Exec=halyard
+Icon=halyard
+Terminal=false
+Categories=Development;
+StartupWMClass=halyard

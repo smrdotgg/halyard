@@ -1,0 +1,99 @@
+name: CI
+
+# Every push is tested and packed for each system. A v* tag also publishes what was packed.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  MACOSX_DEPLOYMENT_TARGET: '11.0'
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Linux runner, so the build runs on older systems too.
+        os: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-2022]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p halyard
+      - run: scripts/package.sh
+      - name: Install it the way a person would
+        if: runner.os != 'Windows'
+        run: |
+          cp dist/SHA256SUMS-* dist/SHA256SUMS
+          HALYARD_FROM="file://$PWD/dist" HALYARD_NO_OPEN=1 sh install.sh
+          # Again, over the first one.
+          HALYARD_FROM="file://$PWD/dist" HALYARD_NO_OPEN=1 sh install.sh
+          rm dist/SHA256SUMS
+          if [ "$RUNNER_OS" = macOS ]; then /Applications/Halyard.app/Contents/MacOS/halyard --version; else ~/.local/bin/halyard --version; fi
+      - name: Install it the way a person would
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Copy-Item dist\SHA256SUMS-* dist\SHA256SUMS
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8099', '--bind', '127.0.0.1', '--directory', 'dist' -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $env:HALYARD_FROM = 'http://127.0.0.1:8099'
+          $env:HALYARD_NO_OPEN = 1
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          Stop-Process $server.Id
+          Remove-Item dist\SHA256SUMS
+          $app = Start-Process "$env:LOCALAPPDATA\Programs\Halyard\halyard.exe" -PassThru
+          Start-Sleep 8
+          if ($app.HasExited) { throw "It closed by itself with code $($app.ExitCode)" }
+          Stop-Process $app.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          cat SHA256SUMS-* > SHA256SUMS && rm SHA256SUMS-*
+          sha256sum --check SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 5
+          cp ../install.sh ../install.ps1 .
+          gh release create "$GITHUB_REF_NAME" ./* --title "Halyard ${GITHUB_REF_NAME#v}" --generate-notes
