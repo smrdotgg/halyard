@@ -1217,7 +1217,7 @@ dependencies = [
 
 [[package]]
 name = "halyard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "halyard-core",
  "rune",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "halyard-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

@@ -11,14 +11,16 @@ use crate::link::{self, Target};
 
 fn ssh() -> Command {
     let mut c = Command::new("ssh");
-    c.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]);
+    // Never the shared connection other sessions hang on: it would end with this app.
+    c.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ControlMaster=no"]);
     // No console window flashing up on Windows.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
     c
 }
 
-/// A local port that leads to a server. Closes with it.
+/// A local port that leads to a server. Closes with it, and with this process however that ends:
+/// ssh runs `cat` on the far side, which stops once the pipe held here is gone.
 pub struct Tunnel {
     pub base: String,
     child: Child,
@@ -46,9 +48,9 @@ pub fn open(host: &str, base: &str) -> Result<Tunnel, Error> {
     let far = format!("{}:{}", url.host_str().unwrap_or("127.0.0.1"), url.port_or_known_default().unwrap_or(80));
     let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| fail(e.to_string()))?.port();
     let mut child = ssh()
-        .args(["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-L"])
-        .args([&format!("127.0.0.1:{port}:{far}"), host])
-        .stdin(Stdio::null())
+        .args(["-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-L"])
+        .args([&format!("127.0.0.1:{port}:{far}"), host, "cat"])
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
